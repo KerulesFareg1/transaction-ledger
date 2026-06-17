@@ -30,14 +30,19 @@ class AccountClient:
             transport=transport,
         )
 
-    async def apply_transaction(self, event: TransactionEvent, trace_id: str) -> dict[str, Any]:
+    async def apply_transaction(
+        self,
+        event: TransactionEvent,
+        trace_id: str,
+        authorization: str,
+    ) -> dict[str, Any]:
         last_error: Exception | None = None
         for attempt in range(self.max_retries + 1):
             try:
                 response = await self._client.post(
                     f"/accounts/{event.accountId}/transactions",
                     json=event.to_storage(),
-                    headers={TRACE_HEADER: trace_id},
+                    headers={TRACE_HEADER: trace_id, "Authorization": authorization},
                 )
                 if response.status_code >= 500:
                     raise AccountServiceUnavailable(f"account service returned {response.status_code}")
@@ -54,12 +59,17 @@ class AccountClient:
                     await asyncio.sleep(self.backoff_seconds * (2**attempt))
         raise AccountServiceUnavailable(str(last_error))
 
-    async def create_account(self, account: AccountCreate, trace_id: str) -> dict[str, Any]:
+    async def create_account(
+        self,
+        account: AccountCreate,
+        trace_id: str,
+        authorization: str,
+    ) -> dict[str, Any]:
         try:
             response = await self._client.post(
                 "/accounts",
                 json=account.model_dump(mode="json"),
-                headers={TRACE_HEADER: trace_id},
+                headers={TRACE_HEADER: trace_id, "Authorization": authorization},
             )
             if response.status_code >= 500:
                 raise AccountServiceUnavailable(f"account service returned {response.status_code}")
@@ -69,11 +79,11 @@ class AccountClient:
         except (httpx.TimeoutException, httpx.NetworkError) as exc:
             raise AccountServiceUnavailable(str(exc)) from exc
 
-    async def list_accounts(self, trace_id: str) -> dict[str, Any]:
+    async def list_accounts(self, trace_id: str, authorization: str) -> dict[str, Any]:
         try:
             response = await self._client.get(
                 "/accounts",
-                headers={TRACE_HEADER: trace_id},
+                headers={TRACE_HEADER: trace_id, "Authorization": authorization},
             )
             if response.status_code >= 500:
                 raise AccountServiceUnavailable(f"account service returned {response.status_code}")
@@ -82,11 +92,11 @@ class AccountClient:
         except httpx.HTTPError as exc:
             raise AccountServiceUnavailable(str(exc)) from exc
 
-    async def get_balance(self, account_id: str, trace_id: str) -> dict[str, Any]:
+    async def get_balance(self, account_id: str, trace_id: str, authorization: str) -> dict[str, Any]:
         try:
             response = await self._client.get(
                 f"/accounts/{account_id}/balance",
-                headers={TRACE_HEADER: trace_id},
+                headers={TRACE_HEADER: trace_id, "Authorization": authorization},
             )
             if response.status_code == 404:
                 raise AccountNotFound("account does not exist")

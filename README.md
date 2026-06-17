@@ -35,6 +35,7 @@ Each service follows a thin-route pattern:
 
 Gateway:
 
+- `POST /login`
 - `POST /accounts`
 - `GET /accounts`
 - `POST /events`
@@ -46,6 +47,7 @@ Gateway:
 
 Account Service:
 
+- `POST /login`
 - `POST /accounts`
 - `GET /accounts`
 - `POST /accounts/{accountId}/transactions`
@@ -90,11 +92,70 @@ The Gateway listens on `http://localhost:8000`; the Account Service listens on `
 docker compose up --build
 ```
 
+## Authentication
+
+Both services expose `POST /login`. Successful login returns a bearer token that must be sent as:
+
+```text
+Authorization: Bearer <token>
+```
+
+Protected endpoints reject missing, malformed, expired, or tampered tokens with `401 Unauthorized`. The public endpoints are:
+
+- `POST /login`
+- `GET /health`
+- `GET /metrics`
+
+Local development defaults:
+
+- username: `admin`
+- password: `password`
+- token lifetime: `3600` seconds
+
+Override auth settings with:
+
+- `LEDGER_AUTH_USERNAME`
+- `LEDGER_AUTH_PASSWORD`
+- `LEDGER_AUTH_TOKEN_SECRET`
+- `LEDGER_AUTH_TOKEN_TTL_SECONDS`
+
+Gateway calls to the Account Service forward the same verified `Authorization` header from the incoming request.
+
 ## API Examples
 
 Use the Gateway examples for normal client traffic. Account Service examples are included to document the internal contract between services.
 
 ### Gateway API
+
+#### `POST /login`
+
+Returns a bearer token for authenticated API calls.
+
+```bash
+curl -i -X POST http://localhost:8000/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username": "admin", "password": "password"}'
+```
+
+Example response:
+
+```json
+{
+  "tokenType": "Bearer",
+  "accessToken": "<token>",
+  "authorization": "Bearer <token>",
+  "expiresIn": 3600
+}
+```
+
+Use the returned `authorization` value as the `Authorization` header on protected requests.
+
+```bash
+AUTHORIZATION=$(curl -s -X POST http://localhost:8000/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username": "admin", "password": "password"}' \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["authorization"])')
+```
 
 #### `POST /accounts`
 
@@ -103,6 +164,7 @@ Creates an account. Reposting the same `accountId` is idempotent and returns the
 ```bash
 curl -i -X POST http://localhost:8000/accounts \
   -H 'Content-Type: application/json' \
+  -H "Authorization: $AUTHORIZATION" \
   -H 'X-Trace-Id: demo-trace-000' \
   -d '{
     "accountId": "acct-123",
@@ -131,7 +193,8 @@ Example response:
 Lists all accounts from the Account Service.
 
 ```bash
-curl -i http://localhost:8000/accounts
+curl -i http://localhost:8000/accounts \
+  -H "Authorization: $AUTHORIZATION"
 ```
 
 Example response:
@@ -158,6 +221,7 @@ Submits a transaction event. The account must already exist; otherwise the Gatew
 ```bash
 curl -i -X POST http://localhost:8000/events \
   -H 'Content-Type: application/json' \
+  -H "Authorization: $AUTHORIZATION" \
   -H 'X-Trace-Id: demo-trace-001' \
   -d '{
     "eventId": "evt-001",
@@ -193,7 +257,8 @@ Example response:
 Retrieves a single event from the Gateway event store.
 
 ```bash
-curl -i http://localhost:8000/events/evt-001
+curl -i http://localhost:8000/events/evt-001 \
+  -H "Authorization: $AUTHORIZATION"
 ```
 
 #### `GET /events?account={accountId}`
@@ -201,7 +266,8 @@ curl -i http://localhost:8000/events/evt-001
 Lists events for an account, ordered by `eventTimestamp`.
 
 ```bash
-curl -i 'http://localhost:8000/events?account=acct-123'
+curl -i 'http://localhost:8000/events?account=acct-123' \
+  -H "Authorization: $AUTHORIZATION"
 ```
 
 Example response:
@@ -232,7 +298,8 @@ Example response:
 Gets the current account balance through the Gateway.
 
 ```bash
-curl -i http://localhost:8000/accounts/acct-123/balance
+curl -i http://localhost:8000/accounts/acct-123/balance \
+  -H "Authorization: $AUTHORIZATION"
 ```
 
 Example response:
@@ -278,6 +345,18 @@ curl -i http://localhost:8000/metrics
 
 ### Account Service API
 
+#### `POST /login`
+
+Returns a bearer token for authenticated direct calls to the Account Service.
+
+```bash
+curl -i -X POST http://localhost:8001/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username": "admin", "password": "password"}'
+```
+
+The Account Service uses the same auth configuration as the Gateway. When using the normal Gateway flow, clients only need to call Gateway `/login`; Gateway forwards that token to Account Service.
+
 #### `POST /accounts`
 
 Internal endpoint used by the Gateway to create an account.
@@ -285,6 +364,7 @@ Internal endpoint used by the Gateway to create an account.
 ```bash
 curl -i -X POST http://localhost:8001/accounts \
   -H 'Content-Type: application/json' \
+  -H "Authorization: $AUTHORIZATION" \
   -H 'X-Trace-Id: internal-demo-000' \
   -d '{
     "accountId": "acct-123",
@@ -298,7 +378,8 @@ curl -i -X POST http://localhost:8001/accounts \
 Internal endpoint used by the Gateway to list all accounts.
 
 ```bash
-curl -i http://localhost:8001/accounts
+curl -i http://localhost:8001/accounts \
+  -H "Authorization: $AUTHORIZATION"
 ```
 
 #### `POST /accounts/{accountId}/transactions`
@@ -308,6 +389,7 @@ Internal endpoint used by the Gateway to apply a transaction to an existing acco
 ```bash
 curl -i -X POST http://localhost:8001/accounts/acct-123/transactions \
   -H 'Content-Type: application/json' \
+  -H "Authorization: $AUTHORIZATION" \
   -H 'X-Trace-Id: internal-demo-001' \
   -d '{
     "eventId": "evt-001",
@@ -325,7 +407,8 @@ curl -i -X POST http://localhost:8001/accounts/acct-123/transactions \
 Internal account balance endpoint.
 
 ```bash
-curl -i http://localhost:8001/accounts/acct-123/balance
+curl -i http://localhost:8001/accounts/acct-123/balance \
+  -H "Authorization: $AUTHORIZATION"
 ```
 
 #### `GET /accounts/{accountId}`
@@ -333,7 +416,8 @@ curl -i http://localhost:8001/accounts/acct-123/balance
 Gets account details and recent transactions.
 
 ```bash
-curl -i http://localhost:8001/accounts/acct-123
+curl -i http://localhost:8001/accounts/acct-123 \
+  -H "Authorization: $AUTHORIZATION"
 ```
 
 Example response:
@@ -385,7 +469,7 @@ curl -i http://localhost:8001/metrics
 ./.venv/bin/python -m pytest -q
 ```
 
-The tests cover validation, idempotency, out-of-order listing, balance computation, graceful degradation, circuit breaker behavior, trace propagation, and a full Gateway to Account Service integration flow.
+The tests cover authentication, validation, idempotency, out-of-order listing, balance computation, graceful degradation, circuit breaker behavior, trace propagation, and a full Gateway to Account Service integration flow.
 
 ## Resiliency Pattern
 

@@ -1,22 +1,33 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
-from ledger.shared.schemas import AccountCreate, TransactionEvent
+from ledger.shared.auth import authenticate, require_authorization
+from ledger.shared.schemas import AccountCreate, LoginRequest, TransactionEvent
 
 
 router = APIRouter()
 
 
+@router.post("/login")
+async def login(credentials: LoginRequest):
+    return authenticate(credentials)
+
+
 @router.post("/accounts", status_code=201)
-async def create_account(account: AccountCreate, request: Request, response: Response):
+async def create_account(
+    account: AccountCreate,
+    request: Request,
+    response: Response,
+    authorization: str = Depends(require_authorization),
+):
     status_code, payload = request.app.state.account_service.create_account(account)
     response.status_code = status_code
     return payload
 
 
 @router.get("/accounts")
-async def list_accounts(request: Request):
+async def list_accounts(request: Request, authorization: str = Depends(require_authorization)):
     return request.app.state.account_service.list_accounts()
 
 
@@ -26,6 +37,7 @@ async def apply_transaction(
     event: TransactionEvent,
     request: Request,
     response: Response,
+    authorization: str = Depends(require_authorization),
 ):
     status_code, payload = request.app.state.account_service.apply_transaction(account_id, event)
     response.status_code = status_code
@@ -35,7 +47,11 @@ async def apply_transaction(
 
 
 @router.get("/accounts/{account_id}/balance")
-async def get_balance(account_id: str, request: Request):
+async def get_balance(
+    account_id: str,
+    request: Request,
+    authorization: str = Depends(require_authorization),
+):
     payload = request.app.state.account_service.balance(account_id)
     if "detail" in payload:
         raise HTTPException(status_code=404, detail=payload["detail"])
@@ -43,7 +59,11 @@ async def get_balance(account_id: str, request: Request):
 
 
 @router.get("/accounts/{account_id}")
-async def get_account(account_id: str, request: Request):
+async def get_account(
+    account_id: str,
+    request: Request,
+    authorization: str = Depends(require_authorization),
+):
     payload = request.app.state.account_service.account_details(account_id)
     if "detail" in payload:
         raise HTTPException(status_code=404, detail=payload["detail"])

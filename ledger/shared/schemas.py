@@ -17,6 +17,22 @@ class EventStatus(str, Enum):
     APPLIED = "APPLIED"
 
 
+class LoginRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(min_length=1)
+    password: str = Field(min_length=1)
+
+
+class LoginResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tokenType: str
+    accessToken: str
+    authorization: str
+    expiresIn: int
+
+
 class AccountCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
